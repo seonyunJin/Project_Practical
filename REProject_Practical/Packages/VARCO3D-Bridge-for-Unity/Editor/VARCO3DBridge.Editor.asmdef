@@ -1,0 +1,24 @@
+{
+    "name": "VARCO3DBridge.Editor",
+    "rootNamespace": "NCAI.VARCO3D.Bridge",
+    "references": [
+        "Unity.RenderPipelines.HighDefinition.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.render-pipelines.high-definition",
+            "expression": "1.0.0",
+            "define": "VARCO3D_HDRP"
+        }
+    ],
+    "noEngineReferences": false
+}

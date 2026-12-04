@@ -1,9 +1,9 @@
 {
   "dependencies": {
     "com.ncai.varco3d.bridge": {
-      "version": "file:C:/Users/mbc/Desktop/JSY/VARCO3D-Bridge-for-Unity-v1.2.1/VARCO3D-Bridge-for-Unity",
+      "version": "file:VARCO3D-Bridge-for-Unity",
       "depth": 0,
-      "source": "local",
+      "source": "embedded",
       "dependencies": {}
     },
     "com.unity.ai.navigation": {

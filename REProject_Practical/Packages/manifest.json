@@ -1,6 +1,5 @@
 {
   "dependencies": {
-    "com.ncai.varco3d.bridge": "file:C:/Users/mbc/Desktop/JSY/VARCO3D-Bridge-for-Unity-v1.2.1/VARCO3D-Bridge-for-Unity",
     "com.unity.ai.navigation": "2.0.11",
     "com.unity.burst": "1.8.30",
     "com.unity.cinemachine": "3.1.7",

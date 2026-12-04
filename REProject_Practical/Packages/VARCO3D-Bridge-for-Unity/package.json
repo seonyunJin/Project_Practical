@@ -1,0 +1,14 @@
+{
+  "name": "com.ncai.varco3d.bridge",
+  "version": "1.2.1",
+  "displayName": "VARCO3D Bridge for Unity",
+  "description": "VARCO3D server for receiving 3D assets from a web service into Unity Editor",
+  "unity": "6000.0",
+  "author": {
+    "name": "NC AI",
+    "url": "https://3d.varco.ai/"
+  },
+  "documentationUrl": "https://3d.varco.ai/resources/user-guide/varco-3d-bridge-for-unity",
+  "licensesUrl": "https://terms.varco.ai/",
+  "keywords": ["varco3d", "3d", "import", "usdz"]
+}
