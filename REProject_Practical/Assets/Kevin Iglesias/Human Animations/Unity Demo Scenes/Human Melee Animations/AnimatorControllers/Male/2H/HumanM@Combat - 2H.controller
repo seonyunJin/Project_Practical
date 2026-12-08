@@ -79,7 +79,7 @@ AnimatorState:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: HitPierce
-  m_Speed: 0.9
+  m_Speed: 1
   m_CycleOffset: 0
   m_Transitions:
   - {fileID: 994962796432464095}
@@ -446,9 +446,9 @@ AnimatorStateTransition:
   m_Mute: 0
   m_IsExit: 0
   serializedVersion: 3
-  m_TransitionDuration: 0.32652605
+  m_TransitionDuration: 0.23669827
   m_TransitionOffset: 0
-  m_ExitTime: 0.7914821
+  m_ExitTime: 0.8588529
   m_HasExitTime: 1
   m_HasFixedDuration: 1
   m_InterruptionSource: 0
@@ -468,9 +468,9 @@ AnimatorStateTransition:
   m_Mute: 0
   m_IsExit: 0
   serializedVersion: 3
-  m_TransitionDuration: 0.18145543
+  m_TransitionDuration: 0.19992208
   m_TransitionOffset: 0
-  m_ExitTime: 0.81975454
+  m_ExitTime: 0.8134829
   m_HasExitTime: 1
   m_HasFixedDuration: 1
   m_InterruptionSource: 0
@@ -499,13 +499,13 @@ AnimatorStateMachine:
     m_Position: {x: 650, y: -170, z: 0}
   - serializedVersion: 1
     m_State: {fileID: 6446550047025539012}
-    m_Position: {x: 360, y: 200, z: 0}
+    m_Position: {x: 350, y: 180, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -7434456178721817335}
-    m_Position: {x: 500, y: 250, z: 0}
+    m_Position: {x: 490, y: 240, z: 0}
   - serializedVersion: 1
     m_State: {fileID: -6920247673761723118}
-    m_Position: {x: 650, y: 300, z: 0}
+    m_Position: {x: 660, y: 300, z: 0}
   m_ChildStateMachines: []
   m_AnyStateTransitions: []
   m_EntryTransitions: []
@@ -636,7 +636,7 @@ AnimatorState:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: HitSlash
-  m_Speed: 0.6
+  m_Speed: 1
   m_CycleOffset: 0
   m_Transitions:
   - {fileID: 1793039626330884220}
@@ -649,7 +649,7 @@ AnimatorState:
   m_MirrorParameterActive: 0
   m_CycleOffsetParameterActive: 0
   m_TimeParameterActive: 0
-  m_Motion: {fileID: -203655887218126122, guid: c71cb81ade2e3e74093f874d65fb6b38, type: 3}
+  m_Motion: {fileID: -203655887218126122, guid: 945104bfcae09d54a9389944f2b54069, type: 3}
   m_Tag: 
   m_SpeedParameter: 
   m_MirrorParameter: 
