@@ -6,6 +6,7 @@ using UnityEngine;
 /// 화면 UI를 관리한다.
 /// - 턴 알림: 턴이 시작되면 턴 알림 메시지를 일정 시간 띄운다.
 /// - 입력 차단: 막혀 있는 동안 플레이어 입력(버튼)을 받지 않는다. 턴 알림이 떠 있는 동안 막힌다.
+/// - 플레이어 버튼: 버튼을 누를 수 없을 때는 투명도를 낮추고 클릭을 막는다. (투명도는 인스펙터에서 설정)
 /// 씬에 하나 두고(예: Canvas 또는 빈 오브젝트), 인스펙터에서 연결한다.
 /// </summary>
 public class UIManager : MonoBehaviour
@@ -25,6 +26,22 @@ public class UIManager : MonoBehaviour
 
     [Tooltip("턴 알림을 띄워 두는 시간(초). 이 시간 동안 플레이어 입력이 막힌다")]
     [SerializeField] private float turnMessageDuration = 1.5f;
+
+    [Header("플레이어 버튼")]
+    [Tooltip("플레이어 행동 버튼들의 부모 (예: Canvas/Buttons). 버튼을 누를 수 없을 때는 투명도를 낮추고 클릭을 막는다")]
+    [SerializeField] private GameObject playerButtons;
+
+    [Tooltip("버튼을 누를 수 있을 때의 투명도 (1 = 불투명)")]
+    [Range(0f, 1f)]
+    [SerializeField] private float buttonsEnabledAlpha = 1f;
+
+    [Tooltip("버튼을 누를 수 없을 때의 투명도 (0 = 완전히 투명)")]
+    [Range(0f, 1f)]
+    [SerializeField] private float buttonsDisabledAlpha = 0.3f;
+
+    // 버튼 부모의 CanvasGroup. 자식 버튼 전체의 투명도와 클릭 가능 여부를 한 번에 바꾼다.
+    private CanvasGroup playerButtonsGroup;
+    private bool? buttonsCanClick;
 
     // 입력을 막고 있는 요청 수. 0보다 크면 입력을 받지 않는다.
     private int inputBlockCount;
@@ -52,6 +69,8 @@ public class UIManager : MonoBehaviour
 
     private void Awake()
     {
+        SetupPlayerButtons();
+
         if (turnMessagePanel == null)
         {
             return;
@@ -71,6 +90,64 @@ public class UIManager : MonoBehaviour
 
         turnMessagePanel.SetActive(false);
     }
+
+    private void SetupPlayerButtons()
+    {
+        if (playerButtons == null)
+        {
+            Debug.LogWarning($"[{name}] Player Buttons가 지정되지 않아 버튼 투명도 조절을 하지 않습니다.", this);
+            return;
+        }
+
+        // 버튼 부모에 CanvasGroup이 없으면 자동으로 붙인다.
+        if (!playerButtons.TryGetComponent(out playerButtonsGroup))
+        {
+            playerButtonsGroup = playerButtons.AddComponent<CanvasGroup>();
+        }
+
+        // 게임 시작 직후(턴 시작 전)에는 누를 수 없는 상태로 시작한다.
+        ApplyButtonsState(false);
+    }
+
+    /// <summary>
+    /// 버튼을 누를 수 있을 때(플레이어 턴 + 입력 차단 없음)는 불투명하게, 아니면 투명도를 낮추고 클릭을 막는다.
+    /// 턴 상태와 입력 차단은 여러 곳에서 바뀌므로 매 프레임 확인하고, 달라졌을 때만 바꾼다.
+    /// </summary>
+    private void Update()
+    {
+        if (playerButtonsGroup == null)
+        {
+            return;
+        }
+
+        bool canClick = turnManager != null
+            && turnManager.State == TurnManager.TurnState.PlayerTurn
+            && !IsInputBlocked;
+
+        if (buttonsCanClick != canClick)
+        {
+            ApplyButtonsState(canClick);
+        }
+    }
+
+    private void ApplyButtonsState(bool canClick)
+    {
+        buttonsCanClick = canClick;
+        playerButtonsGroup.alpha = canClick ? buttonsEnabledAlpha : buttonsDisabledAlpha;
+        playerButtonsGroup.interactable = canClick;   // 버튼 클릭·하이라이트 막기
+        playerButtonsGroup.blocksRaycasts = canClick; // 클릭이 버튼에 닿지 않게
+    }
+
+#if UNITY_EDITOR
+    // 플레이 중 인스펙터에서 투명도를 바꾸면 바로 반영한다.
+    private void OnValidate()
+    {
+        if (playerButtonsGroup != null && buttonsCanClick.HasValue)
+        {
+            ApplyButtonsState(buttonsCanClick.Value);
+        }
+    }
+#endif
 
     private void OnEnable()
     {
