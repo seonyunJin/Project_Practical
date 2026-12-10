@@ -55,6 +55,9 @@ public class UIManager : MonoBehaviour
     /// <summary>플레이어 입력이 막혀 있는지</summary>
     public bool IsInputBlocked => inputBlockCount > 0;
 
+    /// <summary>턴 알림이 떠 있는지 (적 턴에 TurnManager가 알림이 끝날 때까지 적 행동을 미룰 때 쓴다)</summary>
+    public bool IsShowingTurnMessage => turnMessagePanel != null && turnMessagePanel.activeSelf;
+
     /// <summary>플레이어 입력을 막는다. 반드시 UnblockInput과 짝을 맞춰 호출한다.</summary>
     public void BlockInput()
     {

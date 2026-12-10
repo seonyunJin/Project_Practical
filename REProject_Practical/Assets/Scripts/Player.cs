@@ -1,48 +1,20 @@
-using System;
 using UnityEngine;
 
 /// <summary>
 /// 플레이어 캐릭터의 부모 클래스. (Knight 등)
-/// 버튼 입력을 받아 TurnManager에 공격을 요청하고, 받아들여지면 적에게 피해를 준다.
-/// 턴 확인, IDLE 확인, 애니메이션 실행, 턴 넘기기는 TurnManager가 한다.
+/// 버튼 입력을 받아 TurnManager에 행동을 요청하고, 받아들여지면 스킬 애니메이션을 실행하고 적에게 피해를 준다.
+/// 턴 확인, IDLE 확인, 턴 넘기기는 TurnManager가 한다. (애니메이션이 모두 끝나면 턴이 넘어간다)
+/// 스킬은 하위 클래스(Knight 등)에서 정의한다. (Character.Skills)
 /// 피해량 = 공격력 x 계수 + 기본 피해량
 /// </summary>
 public class Player : Character
 {
-    /// <summary>공격 하나의 설정. (트리거, 계수, 기본 피해량)</summary>
-    [Serializable]
-    public class Attack
-    {
-        [Tooltip("이 공격의 Animator Trigger 이름 (버튼 On Click()에 적는 값)")]
-        public string triggerName;
-
-        [Tooltip("공격력에 곱하는 값")]
-        [Min(0f)]
-        public float coefficient = 1f;
-
-        [Tooltip("공격력과 상관없이 더하는 피해량")]
-        [Min(0)]
-        public int baseDamage = 0;
-
-        public Attack(string triggerName)
-        {
-            this.triggerName = triggerName;
-        }
-    }
-
     [Header("공격")]
     [Tooltip("공격력")]
     [Min(0)]
     [SerializeField] private int attackPower = 10;
 
-    [SerializeField] private Attack attack1 = new Attack("Attack01");
-    [SerializeField] private Attack attack2 = new Attack("Attack02");
-    [SerializeField] private Attack attack3 = new Attack("Attack03");
-
     [Header("연결")]
-    [Tooltip("씬의 TurnManager")]
-    [SerializeField] private TurnManager turnManager;
-
     [Tooltip("씬의 UIManager (입력 차단 확인용)")]
     [SerializeField] private UIManager uiManager;
 
@@ -54,12 +26,9 @@ public class Player : Character
 
     public int AttackPower => attackPower;
 
-    protected virtual void Start()
+    protected override void Start()
     {
-        if (turnManager == null)
-        {
-            Debug.LogWarning($"[Player] '{name}'에 TurnManager가 연결되지 않았습니다. 공격할 수 없습니다.", this);
-        }
+        base.Start();
 
         if (uiManager == null)
         {
@@ -78,63 +47,106 @@ public class Player : Character
 
     /// <summary>
     /// 버튼에서 호출한다. (Button > On Click()에 이 함수를 연결하고 트리거 이름을 적는다)
-    /// 예: Slash 버튼 → "Attack01"
+    /// 예: Slash 버튼 → "Attack01", 방어 버튼 → "Block"
+    /// 공격 스킬: 피해 예약 → 추가 효과(OnSkillAffect) → 애니메이션
+    /// 비공격 스킬: 추가 효과(OnSkillAffect) → 애니메이션 (적에게는 아무 일도 없다)
     /// </summary>
     public void UseSkill(string triggerName)
     {
+        if (!CanAcceptInput())
+        {
+            return;
+        }
+
+        Skill skill = FindSkill(triggerName);
+        if (skill == null)
+        {
+            Debug.LogWarning($"[Player] '{name}'에 트리거 '{triggerName}'를 쓰는 스킬이 없습니다.", this);
+            return;
+        }
+
+        // 애니메이션이 없으면 턴을 쓰지 않도록, 턴 요청 전에 확인한다.
+        if (!HasTrigger(triggerName))
+        {
+            Debug.Log($"[Player] '{name}'에 '{triggerName}' 트리거가 전달되었지만 대응하는 애니메이션이 없어 종료합니다.", this);
+            return;
+        }
+
+        if (!TurnManager.TryBeginPlayerAction(this))
+        {
+            return;
+        }
+
+        if (skill.isAttack)
+        {
+            int damage = CalculateDamage(skill);
+            Debug.Log($"[Player] '{name}'가 '{triggerName}' 공격 ({skill.attackType}, 피해량 {damage} = 공격력 {attackPower} x {skill.coefficient} + {skill.baseDamage})", this);
+
+            if (enemy == null)
+            {
+                Debug.LogWarning($"[Player] 공격할 적이 없습니다. BattleManager의 Enemy를 확인하세요.", this);
+            }
+            else
+            {
+                // 피해는 타격 프레임(Animation Event HitTiming)에 들어간다.
+                WaitHitTiming(enemy, damage, skill.attackType);
+            }
+        }
+        else
+        {
+            Debug.Log($"[Player] '{name}'가 비공격 스킬 '{triggerName}' 사용", this);
+        }
+
+        // 추가 효과를 적용하고, 애니메이션 실행 여부를 받는다.
+        if (OnSkillAffect(skill))
+        {
+            PlaySkill(triggerName);
+        }
+        else
+        {
+            // 애니메이션 없이 끝나는 경우: 예약된 피해가 있으면 바로 준다. (지금은 공격 스킬에서 false를 돌려주는 경우 없음)
+            HitTiming();
+            Debug.Log($"[Player] '{name}'의 '{triggerName}'는 애니메이션 없이 처리되었습니다.", this);
+        }
+    }
+
+    /// <summary>
+    /// 스킬이 받아들여진 직후 호출된다. 스킬의 추가 효과를 적용한다. (하위 클래스에서 재정의)
+    /// 돌려주는 값: true면 스킬 애니메이션(트리거)을 실행하고, false면 애니메이션 없이 넘어간다.
+    /// 기본: 추가 효과 없음, 애니메이션 실행.
+    /// </summary>
+    protected virtual bool OnSkillAffect(Skill skill)
+    {
+        return true;
+    }
+
+    /// <summary>사망, 입력 차단(턴 알림 표시 중 등), TurnManager 연결을 확인한다.</summary>
+    private bool CanAcceptInput()
+    {
         if (IsDead)
         {
-            Debug.Log($"[Player] '{name}'는 사망해서 공격할 수 없습니다.", this);
-            return;
+            Debug.Log($"[Player] '{name}'는 사망해서 행동할 수 없습니다.", this);
+            return false;
         }
 
         if (uiManager != null && uiManager.IsInputBlocked)
         {
             Debug.Log("[Player] 입력이 막혀 있는 상태(턴 알림 표시 중 등)라서 입력을 무시했습니다.", this);
-            return;
+            return false;
         }
 
-        if (turnManager == null)
+        if (TurnManager == null)
         {
             Debug.LogWarning($"[Player] '{name}'에 TurnManager가 연결되지 않았습니다.", this);
-            return;
+            return false;
         }
 
-        Attack attack = FindAttack(triggerName);
-        if (attack == null)
-        {
-            Debug.LogWarning($"[Player] '{name}'에 트리거 '{triggerName}'를 쓰는 공격이 없습니다.", this);
-            return;
-        }
-
-        if (!turnManager.TryPlayerAction(Animator, triggerName))
-        {
-            return;
-        }
-
-        int damage = CalculateDamage(attack);
-        Debug.Log($"[Player] '{name}'가 '{triggerName}' 공격 (피해량 {damage} = 공격력 {attackPower} x {attack.coefficient} + {attack.baseDamage})", this);
-
-        if (enemy == null)
-        {
-            Debug.LogWarning($"[Player] 공격할 적이 없습니다. BattleManager의 Enemy를 확인하세요.", this);
-            return;
-        }
-
-        enemy.TakeDamage(damage);
+        return true;
     }
 
     /// <summary>피해량 = 공격력 x 계수 + 기본 피해량 (반올림)</summary>
-    public int CalculateDamage(Attack attack)
+    public int CalculateDamage(Skill skill)
     {
-        return Mathf.RoundToInt(attackPower * attack.coefficient) + attack.baseDamage;
-    }
-
-    private Attack FindAttack(string triggerName)
-    {
-        if (attack1.triggerName == triggerName) return attack1;
-        if (attack2.triggerName == triggerName) return attack2;
-        if (attack3.triggerName == triggerName) return attack3;
-        return null;
+        return Mathf.RoundToInt(attackPower * skill.coefficient) + skill.baseDamage;
     }
 }

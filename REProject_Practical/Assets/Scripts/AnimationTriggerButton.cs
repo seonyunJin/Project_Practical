@@ -2,24 +2,17 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 버튼을 클릭하면 TurnManager에 플레이어 동작을 요청한다.
-/// 플레이어 턴일 때만 대상 Animator에 트리거가 전달되고, 애니메이션이 끝나면 턴이 넘어간다.
-/// UIManager가 입력을 막고 있으면(턴 알림 표시 중 등) 요청하지 않는다.
-/// 버튼 오브젝트에 붙이고, 인스펙터에서 TurnManager, UIManager, 대상, 트리거 이름을 지정한다.
+/// 버튼을 클릭하면 대상 플레이어의 UseSkill을 호출한다. (턴 확인·입력 차단 확인은 Player가 한다)
+/// 버튼 On Click()에 Player.UseSkill을 직접 연결하는 방식으로 바뀌어 지금은 쓰지 않는다. (씬에서 꺼져 있음)
+/// 버튼 오브젝트에 붙이고, 인스펙터에서 대상 플레이어와 트리거 이름을 지정한다.
 /// </summary>
 [RequireComponent(typeof(Button))]
 public class AnimationTriggerButton : MonoBehaviour
 {
-    [Tooltip("씬의 TurnManager")]
-    [SerializeField] private TurnManager turnManager;
+    [Tooltip("스킬을 사용할 플레이어 (예: Knight)")]
+    [SerializeField] private Player target;
 
-    [Tooltip("씬의 UIManager (입력 차단 확인용)")]
-    [SerializeField] private UIManager uiManager;
-
-    [Tooltip("애니메이션을 실행할 대상의 Animator (예: Knight)")]
-    [SerializeField] private Animator target;
-
-    [Tooltip("대상 Animator Controller에 있는 Trigger 파라미터 이름 (예: Attack 01)")]
+    [Tooltip("사용할 스킬의 Trigger 이름 (예: Attack01)")]
     [SerializeField] private string triggerName;
 
     private Button button;
@@ -27,11 +20,6 @@ public class AnimationTriggerButton : MonoBehaviour
     private void Awake()
     {
         button = GetComponent<Button>();
-
-        if (uiManager == null)
-        {
-            Debug.LogWarning($"[{name}] UIManager가 지정되지 않아 입력 차단(턴 알림 표시 중 등)을 확인할 수 없습니다. 인스펙터에서 UI Manager를 연결하세요.", this);
-        }
     }
 
     private void OnEnable()
@@ -46,18 +34,12 @@ public class AnimationTriggerButton : MonoBehaviour
 
     private void OnClick()
     {
-        if (turnManager == null)
+        if (target == null)
         {
-            Debug.LogWarning($"[{name}] TurnManager가 지정되지 않았습니다.", this);
+            Debug.LogWarning($"[{name}] 대상 플레이어가 지정되지 않았습니다.", this);
             return;
         }
 
-        if (uiManager != null && uiManager.IsInputBlocked)
-        {
-            Debug.Log($"[{name}] 입력이 막혀 있는 상태(턴 알림 표시 중 등)라서 입력을 무시했습니다.", this);
-            return;
-        }
-
-        turnManager.TryPlayerAction(target, triggerName);
+        target.UseSkill(triggerName);
     }
 }
