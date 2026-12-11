@@ -104,9 +104,10 @@ public class Player : Character
         }
         else
         {
-            // 애니메이션 없이 끝나는 경우: 예약된 피해가 있으면 바로 준다. (지금은 공격 스킬에서 false를 돌려주는 경우 없음)
+            // 스킬 트리거를 보내지 않는 경우: 예약된 피해가 있으면 바로 준다. (지금은 공격 스킬에서 false를 돌려주는 경우 없음)
+            // OnSkillAffect가 다른 트리거로 추가 동작을 직접 재생했을 수 있으므로(예: Knight의 BlockAgain), "애니메이션 없음"이라고 단정하지 않는다.
             HitTiming();
-            Debug.Log($"[Player] '{name}'의 '{triggerName}'는 애니메이션 없이 처리되었습니다.", this);
+            Debug.Log($"[Player] '{name}'의 '{triggerName}' 트리거는 보내지 않았습니다.", this);
         }
     }
 

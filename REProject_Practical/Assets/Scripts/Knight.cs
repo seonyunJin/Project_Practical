@@ -7,17 +7,21 @@ using UnityEngine;
 ///
 /// 방어 (비공격 스킬, 트리거 "Block")
 ///  - 방어 중이 아니면: 보호막을 얻고 Blocking = true, Block 트리거로 방어 자세(BlockIdle)에 들어간다.
-///  - 이미 방어 중이면: 보호막만 새로 적용한다. (OnBlockAgain: 나중에 가벼운 추가 동작을 넣을 자리)
+///  - 이미 방어 중이면: 보호막을 새로 적용하고, Animator에 BlockAgain 트리거가 있으면 추가 동작을 재생한다.
+///    추가 동작이 BlockIdle로 돌아올 때까지 턴이 넘어가지 않는다. 트리거가 없으면 바로 턴이 넘어간다.
 ///  - 보호막은 피해를 먼저 막고, 적 턴이 끝날 때 남아 있으면 0이 된다. (TurnManager에 턴 종료 확인 요청)
 ///  - 공격 스킬을 쓰면 Blocking = false로 방어 자세가 풀린다.
 ///
 /// Animator에 필요한 파라미터 (Knight 전용)
 ///  - Block (Trigger): basic → BlockIdle
 ///  - Blocking (Bool): 방어 자세 유지. false가 되면 BlockIdle → basic
+///  - BlockAgain (Trigger, 선택): BlockIdle → 추가 동작 상태. 추가 동작은 Exit Time으로 BlockIdle에 돌아와야 한다.
+///    (Block 트리거를 다시 쓰지 않는 이유: BlockIdle에서 Block으로 나가는 전환이 없어 트리거가 남기 때문)
 /// </summary>
 public class Knight : Player
 {
     private const string BlockingParamName = "Blocking";
+    private const string BlockAgainTriggerName = "BlockAgain";
 
     [Header("스킬")]
     [Tooltip("공격 스킬 (최대 10개)")]
@@ -72,6 +76,7 @@ public class Knight : Player
 
             if (IsBlocking)
             {
+                // Block 트리거는 보내지 않는다. 추가 동작이 있으면 OnBlockAgain이 BlockAgain 트리거로 직접 재생한다.
                 OnBlockAgain();
                 return false;
             }
@@ -84,11 +89,21 @@ public class Knight : Player
     }
 
     /// <summary>
-    /// 이미 방어 중에 방어 스킬을 쓸 때 호출된다. 지금은 비어 있다.
-    /// 나중에 가벼운 추가 동작을 넣을 자리. (넣을 때는 BlockIdle에서 나가는 전환과 함께 OnSkillAffect가 true를 돌려주게 바꾼다)
+    /// 이미 방어 중에 방어 스킬을 쓸 때 호출된다. (보호막은 호출 전에 이미 새로 적용됨)
+    /// Animator에 BlockAgain 트리거가 있으면 추가 동작을 재생한다. PlaySkill이 TurnManager에 시작을 알리고
+    /// BlockIdle(Tag Idle)로 돌아올 때까지 감시하므로, 그동안 턴이 넘어가지 않는다.
+    /// 트리거가 없으면 아무것도 재생하지 않고 바로 턴이 넘어간다.
     /// </summary>
     private void OnBlockAgain()
     {
+        if (!HasTrigger(BlockAgainTriggerName))
+        {
+            Debug.Log($"[Knight] '{name}'는 이미 방어 중입니다. '{BlockAgainTriggerName}' 트리거가 없어 추가 동작 없이 보호막만 새로 적용합니다.", this);
+            return;
+        }
+
+        Debug.Log($"[Knight] '{name}'는 이미 방어 중이라 추가 동작 '{BlockAgainTriggerName}'를 재생합니다.", this);
+        PlaySkill(BlockAgainTriggerName);
     }
 
     /// <summary>보호막을 새로 적용하고(더하지 않음), 적 턴이 끝날 때 초기화하도록 TurnManager에 요청한다.</summary>
