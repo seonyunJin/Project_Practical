@@ -7,12 +7,24 @@ using UnityEngine;
 /// - 턴 알림: 턴이 시작되면 턴 알림 메시지를 일정 시간 띄운다.
 /// - 입력 차단: 막혀 있는 동안 플레이어 입력(버튼)을 받지 않는다. 턴 알림이 떠 있는 동안 막힌다.
 /// - 플레이어 버튼: 버튼을 누를 수 없을 때는 투명도를 낮추고 클릭을 막는다. (투명도는 인스펙터에서 설정)
+/// - 전투 결과: 전투 시작 시 게임 오버 UI와 증강 선택 UI(EnhanceUI)를 끄고,
+///   BattleManager의 Defeat를 받으면 게임 오버 UI, Win을 받으면 EnhanceUI를 켠다.
 /// 씬에 하나 두고(예: Canvas 또는 빈 오브젝트), 인스펙터에서 연결한다.
 /// </summary>
 public class UIManager : MonoBehaviour
 {
     [Tooltip("씬의 TurnManager")]
     [SerializeField] private TurnManager turnManager;
+
+    [Tooltip("씬의 BattleManager (승리·패배 알림을 받는다)")]
+    [SerializeField] private BattleManager battleManager;
+
+    [Header("전투 결과")]
+    [Tooltip("패배하면 켜는 게임 오버 UI (예: Canvas/GameOver)")]
+    [SerializeField] private GameObject gameOverUI;
+
+    [Tooltip("승리하면 켜는 증강 선택 UI")]
+    [SerializeField] private GameObject enhanceUI;
 
     [Header("턴 알림")]
     [Tooltip("턴 알림 패널 (예: Canvas/TurnMessagePanel). 배경 이미지와 텍스트(자식)를 묶은 오브젝트로, 통째로 켜고 끈다")]
@@ -73,6 +85,7 @@ public class UIManager : MonoBehaviour
     private void Awake()
     {
         SetupPlayerButtons();
+        HideBattleResultUI();
 
         if (turnMessagePanel == null)
         {
@@ -152,14 +165,48 @@ public class UIManager : MonoBehaviour
     }
 #endif
 
+    /// <summary>전투 시작 시 게임 오버 UI와 EnhanceUI를 끈다.</summary>
+    private void HideBattleResultUI()
+    {
+        if (gameOverUI != null)
+        {
+            gameOverUI.SetActive(false);
+        }
+        else
+        {
+            Debug.LogWarning($"[{name}] Game Over UI가 지정되지 않아 패배해도 게임 오버 화면을 띄울 수 없습니다.", this);
+        }
+
+        if (enhanceUI != null)
+        {
+            enhanceUI.SetActive(false);
+        }
+        else
+        {
+            Debug.LogWarning($"[{name}] Enhance UI가 지정되지 않아 승리해도 증강 선택 화면을 띄울 수 없습니다.", this);
+        }
+    }
+
     private void OnEnable()
     {
         if (turnManager == null)
         {
             Debug.LogWarning($"[{name}] TurnManager가 지정되지 않았습니다.", this);
-            return;
         }
-        turnManager.TurnStarted += OnTurnStarted;
+        else
+        {
+            turnManager.TurnStarted += OnTurnStarted;
+        }
+
+        if (battleManager == null)
+        {
+            Debug.LogWarning($"[{name}] BattleManager가 지정되지 않아 승리·패배 화면을 띄울 수 없습니다.", this);
+        }
+        else
+        {
+            battleManager.Win += OnWin;
+            battleManager.Defeat += OnDefeat;
+        }
     }
 
     private void OnDisable()
@@ -168,7 +215,33 @@ public class UIManager : MonoBehaviour
         {
             turnManager.TurnStarted -= OnTurnStarted;
         }
+
+        if (battleManager != null)
+        {
+            battleManager.Win -= OnWin;
+            battleManager.Defeat -= OnDefeat;
+        }
         HideTurnMessage();
+    }
+
+    /// <summary>승리: EnhanceUI를 켠다.</summary>
+    private void OnWin()
+    {
+        if (enhanceUI != null)
+        {
+            enhanceUI.SetActive(true);
+            Debug.Log($"[{name}] 승리해서 증강 선택 화면(EnhanceUI)을 띄웁니다.", this);
+        }
+    }
+
+    /// <summary>패배: 게임 오버 UI를 켠다.</summary>
+    private void OnDefeat()
+    {
+        if (gameOverUI != null)
+        {
+            gameOverUI.SetActive(true);
+            Debug.Log($"[{name}] 패배해서 게임 오버 화면을 띄웁니다.", this);
+        }
     }
 
     private void OnTurnStarted(TurnManager.TurnState state)

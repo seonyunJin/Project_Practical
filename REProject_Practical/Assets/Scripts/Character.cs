@@ -14,6 +14,10 @@ using UnityEngine;
 /// 6. 공격 피해는 바로 주지 않고 WaitHitTiming으로 예약해 두었다가, 공격 클립의 타격 프레임에 있는
 ///    Animation Event "HitTiming"이 호출될 때 대상에게 준다.
 ///    (오류 방지용 대비책: 공격 애니메이션이 끝날 때까지 이벤트가 오지 않으면 그때 경고와 함께 준다)
+/// 7. 버프·디버프(어펙트, StatusAffect) 목록을 가진다. 피해를 받으면 체력보다 어펙트(보호막 등)가 먼저 막고,
+///    턴이 끝나면 각 어펙트에 알린다. 사라질 조건이 된 어펙트는 목록에서 지운다.
+/// 8. 사망하면 사망하는 순간 Died, 사망 애니메이션이 끝나면 DeathFinished 이벤트로 알린다.
+///    (승패 판정과 TurnManager 끄기는 이 이벤트를 받은 BattleManager가 한다)
 ///
 /// Animation Event (공격 클립의 타격 프레임, 공격 → basic 전환의 Exit Time보다 앞에 추가)
 ///  - Function: HitTiming (이 컴포넌트가 Animator와 같은 오브젝트에 있어야 호출된다)
@@ -21,12 +25,21 @@ using UnityEngine;
 /// Animator에 필요한 파라미터 (모든 캐릭터 공통)
 ///  - Hit (Trigger) + HitType (Int, 값 = AttackType 숫자): 피격
 ///  - Die (Trigger): 사망
+/// Animator 상태 Tag
+///  - Dead: 사망 상태. 이 상태의 재생이 끝까지 가면 사망 애니메이션이 끝난 것으로 본다.
 /// </summary>
 public class Character : MonoBehaviour
 {
     private const string HitTriggerName = "Hit";
     private const string HitTypeParamName = "HitType";
     private const string DieTriggerName = "Die";
+    private const string DeadTagName = "Dead";
+
+    /// <summary>사망하는 순간 호출된다. (죽은 캐릭터 자신을 보낸다)</summary>
+    public event Action<Character> Died;
+
+    /// <summary>사망 애니메이션이 끝나면 호출된다. (죽은 캐릭터 자신을 보낸다)</summary>
+    public event Action<Character> DeathFinished;
 
     [Tooltip("최대 체력")]
     [Min(1)]
@@ -48,9 +61,29 @@ public class Character : MonoBehaviour
         public AttackType attackType;
     }
 
+    /// <summary>이 캐릭터에 걸린 어펙트(버프·디버프). 먼저 걸린 순서대로 처리한다.</summary>
+    private readonly List<StatusAffect> affects = new List<StatusAffect>();
+
     public int MaxHp => maxHp;
     public int CurrentHp { get; private set; }
     public bool IsDead { get; private set; }
+
+    /// <summary>현재 보호막 (보호막 어펙트 수치의 합, 없으면 0)</summary>
+    public int Shield
+    {
+        get
+        {
+            int total = 0;
+            foreach (StatusAffect affect in affects)
+            {
+                if (affect is ShieldAffect shield)
+                {
+                    total += shield.Amount;
+                }
+            }
+            return total;
+        }
+    }
     public Animator Animator => animator;
     protected TurnManager TurnManager => turnManager;
 
@@ -90,8 +123,20 @@ public class Character : MonoBehaviour
         {
             Debug.LogWarning($"[Character] '{name}'에 TurnManager가 연결되지 않아 애니메이션 시작·종료를 알릴 수 없습니다.", this);
         }
+        else
+        {
+            turnManager.TurnEnded += OnTurnEnded;
+        }
 
         CheckSkillCount();
+    }
+
+    protected virtual void OnDestroy()
+    {
+        if (turnManager != null)
+        {
+            turnManager.TurnEnded -= OnTurnEnded;
+        }
     }
 
     /// <summary>공격·비공격 스킬 개수가 최대 개수를 넘으면 경고한다.</summary>
@@ -154,11 +199,62 @@ public class Character : MonoBehaviour
 
     /// <summary>
     /// 체력을 깎기 전에 피해를 먼저 막는다. 막고 남은 피해량을 돌려준다.
-    /// 기본: 막지 않음. (Knight는 보호막으로 재정의)
+    /// 기본: 걸린 어펙트가 먼저 걸린 순서대로 막고, 사라질 조건이 된 어펙트(보호막 0 이하 등)를 지운다.
     /// </summary>
     protected virtual int AbsorbDamage(int damage)
     {
+        foreach (StatusAffect affect in affects)
+        {
+            damage = affect.AbsorbDamage(this, damage);
+        }
+        RemoveExpiredAffects();
         return damage;
+    }
+
+    /// <summary>
+    /// 어펙트를 건다. 이미 걸린 어펙트가 합칠 수 있으면(TryMerge) 합치고, 아니면 목록에 새로 추가한다.
+    /// </summary>
+    public void AddAffect(StatusAffect affect)
+    {
+        if (affect == null)
+        {
+            return;
+        }
+
+        foreach (StatusAffect current in affects)
+        {
+            if (current.TryMerge(affect))
+            {
+                Debug.Log($"[Affect] '{name}'의 '{current.AffectName}'에 새 효과가 합쳐졌습니다.", this);
+                return;
+            }
+        }
+
+        affects.Add(affect);
+        Debug.Log($"[Affect] '{name}'에 '{affect.AffectName}'이 걸렸습니다.", this);
+    }
+
+    /// <summary>턴이 끝나면 각 어펙트에 알리고, 사라질 조건이 된 어펙트를 지운다.</summary>
+    private void OnTurnEnded(TurnManager.TurnState endedTurn)
+    {
+        foreach (StatusAffect affect in affects)
+        {
+            affect.OnTurnEnd(this, endedTurn);
+        }
+        RemoveExpiredAffects();
+    }
+
+    /// <summary>사라질 조건(IsExpired)이 된 어펙트를 목록에서 지운다.</summary>
+    private void RemoveExpiredAffects()
+    {
+        for (int i = affects.Count - 1; i >= 0; i--)
+        {
+            if (affects[i].IsExpired)
+            {
+                Debug.Log($"[Affect] '{name}'의 '{affects[i].AffectName}'이 사라졌습니다.", this);
+                affects.RemoveAt(i);
+            }
+        }
     }
 
     /// <summary>피격 애니메이션: HitType에 공격 타입 숫자를 넣고 Hit 트리거를 보낸다.</summary>
@@ -384,11 +480,57 @@ public class Character : MonoBehaviour
         FinishWatch(triggerName, isAttack);
     }
 
-    /// <summary>사망 처리 후 사망 애니메이션(Die)을 실행한다. 사망 애니메이션은 차후 추가 예정.</summary>
+    /// <summary>
+    /// 사망 처리 후 사망 애니메이션(Die)을 실행하고 Died 이벤트로 알린다.
+    /// 사망 애니메이션이 끝날 때까지 감시하다가 DeathFinished 이벤트로 알린다.
+    /// </summary>
     private void Die()
     {
         IsDead = true;
         Debug.Log($"[Character] '{name}'가 사망했습니다.", this);
         SendTrigger(DieTriggerName);
+
+        Died?.Invoke(this);
+        StartCoroutine(WatchDeathAnimationRoutine());
+    }
+
+    /// <summary>
+    /// 1) Tag가 Dead인 상태에 들어갈 때까지 (시간 안에 들어가지 않으면 경고하고 끝난 것으로 본다)
+    /// 2) 그 상태의 재생이 끝까지 갈 때까지 기다린 뒤 DeathFinished로 알린다.
+    /// 시간 제한은 턴 진행과 같은 TurnManager의 Animation Start Timeout을 쓴다.
+    /// </summary>
+    private IEnumerator WatchDeathAnimationRoutine()
+    {
+        if (animator != null)
+        {
+            float timeout = turnManager != null ? turnManager.AnimationStartTimeout : 1f;
+            float elapsed = 0f;
+            while (!IsInDeadState())
+            {
+                elapsed += Time.deltaTime;
+                if (elapsed >= timeout)
+                {
+                    Debug.LogWarning($"[Character] '{name}'의 사망 애니메이션이 {timeout}초 안에 시작되지 않아 끝난 것으로 봅니다. " +
+                                     $"Animator에 '{DieTriggerName}' 트리거와 사망 상태로 가는 전환이 있는지, 사망 상태의 Tag가 '{DeadTagName}'인지 확인하세요.", this);
+                    DeathFinished?.Invoke(this);
+                    yield break;
+                }
+                yield return null;
+            }
+
+            while (IsInDeadState() && animator.GetCurrentAnimatorStateInfo(0).normalizedTime < 1f)
+            {
+                yield return null;
+            }
+        }
+
+        Debug.Log($"[Character] '{name}'의 사망 애니메이션이 끝났습니다.", this);
+        DeathFinished?.Invoke(this);
+    }
+
+    /// <summary>전환 중이 아니고, 현재 상태에 Dead Tag가 붙어 있으면 사망 상태로 본다.</summary>
+    private bool IsInDeadState()
+    {
+        return !animator.IsInTransition(0) && animator.GetCurrentAnimatorStateInfo(0).IsTag(DeadTagName);
     }
 }

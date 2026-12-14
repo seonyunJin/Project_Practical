@@ -3,13 +3,15 @@ using UnityEngine;
 
 /// <summary>
 /// 기사 캐릭터. Player를 상속해 체력·피해·사망·버튼 스킬 기능을 그대로 가진다.
-/// 기사의 스킬(공격 최대 10개, 비공격 최대 10개)을 여기서 정의한다. 증강 메커니즘은 이후 설계한다.
+/// 기사의 스킬(공격 최대 10개, 비공격 최대 10개)을 여기서 정의한다.
+/// 기사의 메커니즘 증강 기능은 Knight 전용 증강 클래스 KnightAugment에서 정의한다. (같은 오브젝트에 붙인다)
 ///
 /// 방어 (비공격 스킬, 트리거 "Block")
 ///  - 방어 중이 아니면: 보호막을 얻고 Blocking = true, Block 트리거로 방어 자세(BlockIdle)에 들어간다.
-///  - 이미 방어 중이면: 보호막을 새로 적용하고, Animator에 BlockAgain 트리거가 있으면 추가 동작을 재생한다.
+///  - 이미 방어 중이면: 보호막을 얻고, Animator에 BlockAgain 트리거가 있으면 추가 동작을 재생한다.
 ///    추가 동작이 BlockIdle로 돌아올 때까지 턴이 넘어가지 않는다. 트리거가 없으면 바로 턴이 넘어간다.
-///  - 보호막은 피해를 먼저 막고, 적 턴이 끝날 때 남아 있으면 0이 된다. (TurnManager에 턴 종료 확인 요청)
+///  - 보호막은 보호막 어펙트(ShieldAffect)로 건다. 얻을 때마다 수치가 더해지고, 피해를 먼저 막으며,
+///    0 이하가 되거나 적 턴이 끝나면 사라진다. (처리는 Character와 ShieldAffect가 한다)
 ///  - 공격 스킬을 쓰면 Blocking = false로 방어 자세가 풀린다.
 ///
 /// Animator에 필요한 파라미터 (Knight 전용)
@@ -36,12 +38,9 @@ public class Knight : Player
     [SerializeField] private Skill blockSkill = Skill.NonAttack("Block");
 
     [Header("방어")]
-    [Tooltip("방어할 때마다 얻는 보호막 수치. 피해를 먼저 막고, 적 턴이 끝날 때 남아 있으면 0이 된다")]
+    [Tooltip("방어할 때마다 얻는 보호막 수치. 얻을 때마다 더해지고, 피해를 먼저 막으며, 0 이하가 되거나 적 턴이 끝나면 사라진다")]
     [Min(0)]
     [SerializeField] private int shieldAmount = 10;
-
-    /// <summary>현재 보호막</summary>
-    public int Shield { get; private set; }
 
     /// <summary>방어 자세인지 (Animator의 Blocking 값)</summary>
     public bool IsBlocking => Animator != null && Animator.GetBool(BlockingParamName);
@@ -106,35 +105,10 @@ public class Knight : Player
         PlaySkill(BlockAgainTriggerName);
     }
 
-    /// <summary>보호막을 새로 적용하고(더하지 않음), 적 턴이 끝날 때 초기화하도록 TurnManager에 요청한다.</summary>
+    /// <summary>보호막 어펙트를 건다. 이미 보호막이 있으면 수치가 더해진다.</summary>
     private void ApplyShield()
     {
-        Shield = shieldAmount;
-        Debug.Log($"[Knight] '{name}'가 보호막 {Shield}을 얻었습니다.", this);
-        TurnManager.RequestTurnEndCheck(TurnManager.TurnState.EnemyTurn, ResetShield);
-    }
-
-    /// <summary>적 턴이 끝날 때 남은 보호막을 0으로 만든다.</summary>
-    private void ResetShield()
-    {
-        if (Shield > 0)
-        {
-            Debug.Log($"[Knight] 적 턴이 끝나 '{name}'의 남은 보호막 {Shield}이 사라집니다.", this);
-        }
-        Shield = 0;
-    }
-
-    /// <summary>보호막이 피해를 먼저 막는다. 막고 남은 피해량을 돌려준다.</summary>
-    protected override int AbsorbDamage(int damage)
-    {
-        if (Shield <= 0 || damage <= 0)
-        {
-            return damage;
-        }
-
-        int absorbed = Mathf.Min(Shield, damage);
-        Shield -= absorbed;
-        Debug.Log($"[Knight] '{name}'의 보호막이 피해 {absorbed}을 막았습니다. (남은 보호막 {Shield})", this);
-        return damage - absorbed;
+        AddAffect(new ShieldAffect(shieldAmount));
+        Debug.Log($"[Knight] '{name}'가 보호막 {shieldAmount}을 얻었습니다. (총 {Shield})", this);
     }
 }

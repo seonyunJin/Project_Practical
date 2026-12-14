@@ -61,14 +61,17 @@ public class TurnManager : MonoBehaviour
     /// <summary>지금 재생 중인(끝났다는 알림이 아직 오지 않은) 애니메이션 수.</summary>
     private int runningAnimations;
 
-    /// <summary>턴 종료 확인 요청: 어느 턴이 끝날 때 무엇을 실행할지. 실행하면 목록에서 지운다. (한 번만)</summary>
-    private readonly List<(TurnState turn, Action action)> turnEndChecks = new List<(TurnState, Action)>();
-
     /// <summary>
     /// 턴이 시작될 때 호출된다. (PlayerTurn 또는 EnemyTurn)
     /// UI·사운드 등은 이 이벤트를 받아서 반응한다. TurnManager는 UI를 직접 다루지 않는다.
     /// </summary>
     public event Action<TurnState> TurnStarted;
+
+    /// <summary>
+    /// 턴이 끝날 때 호출된다. (끝난 턴: PlayerTurn 또는 EnemyTurn)
+    /// 캐릭터는 이 이벤트를 받아 어펙트(버프·디버프)의 남은 턴 수를 줄인다.
+    /// </summary>
+    public event Action<TurnState> TurnEnded;
 
     private void Start()
     {
@@ -92,6 +95,14 @@ public class TurnManager : MonoBehaviour
     /// </summary>
     public bool TryBeginPlayerAction(Character actor)
     {
+        // 턴 시스템이 꺼져 있는지 확인한다. (전투가 끝나 TurnManager 오브젝트나 컴포넌트를 끈 경우)
+        // 꺼진 오브젝트에서는 StartCoroutine이 오류를 내므로, 상태가 PlayerTurn으로 남아 있어도 여기서 막는다.
+        if (!isActiveAndEnabled)
+        {
+            Debug.Log("[Turn] 턴 시스템이 꺼져 있어 입력을 무시했습니다. (전투 종료)", this);
+            return false;
+        }
+
         if (State != TurnState.PlayerTurn)
         {
             Debug.Log($"[Turn] 플레이어 턴이 아니라서 입력을 무시했습니다. (현재: {State})", this);
@@ -129,37 +140,10 @@ public class TurnManager : MonoBehaviour
         Debug.Log($"[Turn] '{character.name}'의 '{animationName}' 애니메이션 종료 (재생 중 {runningAnimations})", character);
     }
 
-    /// <summary>
-    /// 턴 종료 확인 요청. 턴 종료 확인이 필요한 스킬(예: 방어 보호막)이 호출한다.
-    /// turn(PlayerTurn 또는 EnemyTurn)이 다음에 끝날 때 action을 한 번 실행하고 요청을 지운다.
-    /// </summary>
-    public void RequestTurnEndCheck(TurnState turn, Action action)
-    {
-        if (action == null)
-        {
-            return;
-        }
-        turnEndChecks.Add((turn, action));
-    }
-
-    /// <summary>턴이 끝날 때 호출한다. 그 턴에 대한 턴 종료 확인 요청을 실행하고 지운다.</summary>
+    /// <summary>턴이 끝날 때 호출한다. TurnEnded 이벤트로 끝난 턴을 알린다.</summary>
     private void TurnEnd(TurnState endedTurn)
     {
-        // 실행 중에 새 요청이 들어와도 안전하도록, 이번에 실행할 요청을 먼저 꺼내 둔다.
-        List<Action> actions = new List<Action>();
-        for (int i = turnEndChecks.Count - 1; i >= 0; i--)
-        {
-            if (turnEndChecks[i].turn == endedTurn)
-            {
-                actions.Insert(0, turnEndChecks[i].action);
-                turnEndChecks.RemoveAt(i);
-            }
-        }
-
-        foreach (Action action in actions)
-        {
-            action();
-        }
+        TurnEnded?.Invoke(endedTurn);
     }
 
     /// <summary>
