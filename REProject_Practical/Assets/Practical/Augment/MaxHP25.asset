@@ -12,8 +12,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 14708bae64a010447b0c31df2caf4e6f, type: 3}
   m_Name: MaxHP25
   m_EditorClassIdentifier: Assembly-CSharp::StatusAugment
-  id: 8
+  id: 7
   displayName: MaxHP 25
-  maxStack: 10
+  maxStack: 2
+  weight: 5
   attackPower: 0
   maxHp: 25

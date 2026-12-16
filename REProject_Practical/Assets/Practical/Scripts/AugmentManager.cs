@@ -7,7 +7,8 @@ using UnityEngine.UI;
 /// <summary>
 /// 증강 선택을 처리한다. 씬의 관리용 오브젝트에 붙인다.
 /// 1. 승리하면 UIManager가 PrepareChoices를 호출한다. 전체 증강 목록(ProgressManager의 AugmentDatabase)에서
-///    이미 최대 스택인 증강을 뺀 후보 중, 겹치지 않게 버튼 수만큼 랜덤하게 뽑아 버튼에 하나씩 배정한다. (모두 같은 확률)
+///    이미 최대 스택인 증강과 가중치가 0인 증강을 뺀 후보 중, 겹치지 않게 버튼 수만큼 뽑아 버튼에 하나씩 배정한다.
+///    뽑을 때마다 가중치(Augment.Weight)에 비례한 확률로 하나를 고르고, 고른 증강은 후보에서 뺀다.
 /// 2. 배정한 증강의 이름을 버튼 자식의 TextMeshPro 텍스트에 표시한다.
 /// 3. 버튼을 누르면 그 버튼에 배정된 증강을 선택한다. (버튼 클릭 연결은 코드가 한다. On Click 설정 불필요)
 /// 4. 한 번의 배정에서 한 번만 선택할 수 있다. 선택한 증강을 ProgressManager로 진행 데이터에 저장하고,
@@ -48,7 +49,7 @@ public class AugmentManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 후보 중에서 겹치지 않게 버튼 수만큼 랜덤하게 뽑아 버튼에 배정하고, 버튼 텍스트에 증강 이름을 표시한다.
+    /// 후보 중에서 겹치지 않게 버튼 수만큼 가중치 비례로 뽑아 버튼에 배정하고, 버튼 텍스트에 증강 이름을 표시한다.
     /// 후보가 버튼 수보다 적으면 후보 수만큼만 배정한다.
     /// </summary>
     public void PrepareChoices()
@@ -56,13 +57,15 @@ public class AugmentManager : MonoBehaviour
         selected = false;
         choices.Clear();
 
-        // 후보를 섞으면서 앞에서부터 버튼 수만큼 고른다. (Fisher-Yates)
         List<Augment> candidates = GetCandidates();
-        for (int i = 0; i < candidates.Count && choices.Count < choiceButtons.Count; i++)
+        int candidateCount = candidates.Count;
+
+        // 남은 후보의 가중치 합 안에서 랜덤한 값을 골라 해당 증강을 뽑고, 뽑은 증강은 후보에서 뺀다.
+        while (candidates.Count > 0 && choices.Count < choiceButtons.Count)
         {
-            int pick = UnityEngine.Random.Range(i, candidates.Count);
-            (candidates[i], candidates[pick]) = (candidates[pick], candidates[i]);
-            choices.Add(candidates[i]);
+            int pick = PickWeightedIndex(candidates);
+            choices.Add(candidates[pick]);
+            candidates.RemoveAt(pick);
         }
 
         for (int i = 0; i < choices.Count; i++)
@@ -70,11 +73,33 @@ public class AugmentManager : MonoBehaviour
             ShowOnButton(i, choices[i]);
         }
 
-        Debug.Log($"[Augment] 증강 {choices.Count}개 배정 (후보 {candidates.Count}개): " +
-                  string.Join(", ", choices.ConvertAll(augment => augment.Description)), this);
+        Debug.Log($"[Augment] 증강 {choices.Count}개 배정 (후보 {candidateCount}개): " +
+                  string.Join(", ", choices.ConvertAll(augment => $"{augment.Description}(가중치 {augment.Weight})")), this);
     }
 
-    /// <summary>전체 증강 목록에서 이미 최대 스택인 증강을 뺀 후보 목록</summary>
+    /// <summary>가중치에 비례한 확률로 후보 하나의 번호를 고른다. (후보는 모두 가중치가 0보다 크다)</summary>
+    private static int PickWeightedIndex(List<Augment> candidates)
+    {
+        float total = 0f;
+        foreach (Augment augment in candidates)
+        {
+            total += augment.Weight;
+        }
+
+        float roll = UnityEngine.Random.Range(0f, total);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            roll -= candidates[i].Weight;
+            if (roll < 0f)
+            {
+                return i;
+            }
+        }
+        // 부동소수점 오차로 끝까지 온 경우 마지막 후보
+        return candidates.Count - 1;
+    }
+
+    /// <summary>전체 증강 목록에서 이미 최대 스택인 증강과 가중치가 0인 증강을 뺀 후보 목록</summary>
     private List<Augment> GetCandidates()
     {
         List<Augment> candidates = new List<Augment>();
@@ -94,7 +119,7 @@ public class AugmentManager : MonoBehaviour
 
         foreach (Augment augment in progress.AugmentDatabase.Augments)
         {
-            if (augment != null && progress.GetStack(augment.Id) < augment.MaxStack && !candidates.Contains(augment))
+            if (augment != null && augment.Weight > 0f && progress.GetStack(augment.Id) < augment.MaxStack && !candidates.Contains(augment))
             {
                 candidates.Add(augment);
             }

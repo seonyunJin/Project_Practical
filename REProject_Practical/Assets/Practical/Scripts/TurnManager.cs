@@ -130,14 +130,14 @@ public class TurnManager : MonoBehaviour
     public void NotifyAnimationStarted(Character character, string animationName)
     {
         runningAnimations++;
-        Debug.Log($"[Turn] '{character.name}'의 '{animationName}' 애니메이션 시작 (재생 중 {runningAnimations})", character);
+        Debug.Log($"[Turn] '{character.name}'의 '{animationName}' 애니메이션에 새로운 감시가 발생했습니다. 현재 감시 중인 애니메이션은 {runningAnimations}개입니다.", character);
     }
 
     /// <summary>캐릭터의 애니메이션이 끝났을 때(IDLE로 돌아왔을 때) 알린다.</summary>
     public void NotifyAnimationFinished(Character character, string animationName)
     {
         runningAnimations = Mathf.Max(0, runningAnimations - 1);
-        Debug.Log($"[Turn] '{character.name}'의 '{animationName}' 애니메이션 종료 (재생 중 {runningAnimations})", character);
+        Debug.Log($"[Turn] '{character.name}'의 '{animationName}' 애니메이션 감시가 끝났습니다. 현재 감시 중인 애니메이션은 {runningAnimations}개입니다.", character);
     }
 
     /// <summary>턴이 끝날 때 호출한다. TurnEnded 이벤트로 끝난 턴을 알린다.</summary>

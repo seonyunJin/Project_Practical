@@ -15,5 +15,6 @@ MonoBehaviour:
   id: 0
   displayName: ATK 1
   maxStack: 10
+  weight: 20
   attackPower: 1
   maxHp: 0

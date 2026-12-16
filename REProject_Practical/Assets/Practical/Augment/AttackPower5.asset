@@ -12,8 +12,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 14708bae64a010447b0c31df2caf4e6f, type: 3}
   m_Name: AttackPower5
   m_EditorClassIdentifier: Assembly-CSharp::StatusAugment
-  id: 4
-  displayName: ATK 5
-  maxStack: 10
+  id: 2
+  displayName: ATK 3
+  maxStack: 2
+  weight: 3
   attackPower: 5
   maxHp: 0

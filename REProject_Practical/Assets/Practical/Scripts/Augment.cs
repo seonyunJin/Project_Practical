@@ -21,9 +21,14 @@ public abstract class Augment : ScriptableObject
     [Min(1)]
     [SerializeField] protected int maxStack = 1;
 
+    [Tooltip("증강 선택 후보로 뽑힐 가중치. 클수록 자주 나온다. 0이면 후보에 나오지 않는다")]
+    [Min(0f)]
+    [SerializeField] private float weight = 1f;
+
     public int Id => id;
     public string DisplayName => displayName;
     public int MaxStack => maxStack;
+    public float Weight => weight;
 
     /// <summary>로그용 설명. 기본: 이름이 있으면 이름, 없으면 에셋 파일 이름.</summary>
     public virtual string Description => string.IsNullOrEmpty(displayName) ? name : displayName;

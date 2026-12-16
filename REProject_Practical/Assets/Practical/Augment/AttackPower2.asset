@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StatusAugment
   id: 1
   displayName: ATK 2
-  maxStack: 10
+  maxStack: 7
+  weight: 15
   attackPower: 2
   maxHp: 0

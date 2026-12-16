@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::StatusAugment
   id: 7
   displayName: MaxHP 20
-  maxStack: 10
+  maxStack: 3
+  weight: 10
   attackPower: 0
   maxHp: 20

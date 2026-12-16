@@ -18,6 +18,11 @@ using UnityEngine;
 ///    턴이 끝나면 각 어펙트에 알린다. 사라질 조건이 된 어펙트는 목록에서 지운다.
 /// 8. 사망하면 사망하는 순간 Died, 사망 애니메이션이 끝나면 DeathFinished 이벤트로 알린다.
 ///    (승패 판정과 TurnManager 끄기는 이 이벤트를 받은 BattleManager가 한다)
+/// 9. 예약된 공격이 대상에게 들어가기 직전에 대상의 InterceptHit을 부른다. 대상이 가로채면(예: 기사의 반격 판정)
+///    피해를 주지 않고, 그 피해의 처리는 가로챈 쪽이 맡는다.
+/// 10. 이미 다른 동작 중(IDLE 아님)인 캐릭터에게는 PlayReaction으로 감시 없이 트리거만 보낸다. (예: 반격당함)
+///     그 동작을 시작한 감시가 IDLE 복귀까지 이어서 기다린다. 감시 없이 보낸 트리거는 일정 시간 안에
+///     소비(전환에 쓰임)되지 않으면 오류를 알리고 지운다.
 ///
 /// Animation Event (공격 클립의 타격 프레임, 공격 → basic 전환의 Exit Time보다 앞에 추가)
 ///  - Function: HitTiming (이 컴포넌트가 Animator와 같은 오브젝트에 있어야 호출된다)
@@ -292,6 +297,70 @@ public class Character : MonoBehaviour
         {
             WatchAnimation(HitTriggerName);
         }
+        else
+        {
+            // 감시하지 않는 피격(예: 반격당함 중 반격 공격에 맞음)은 트리거가 제대로 쓰였는지만 확인한다.
+            StartCoroutine(CheckTriggerConsumedRoutine(HitTriggerName,
+                "현재 상태에서 Hit로 가는 전환(HitType 조건)이 있는지 확인하세요. (예: 반격당함·반격 대기 상태)"));
+        }
+    }
+
+    /// <summary>
+    /// 이미 다른 동작 중인 캐릭터에게 감시 없이 트리거만 보낸다. (예: 공격 중에 반격당함)
+    /// 지금 동작을 시작한 감시가 IDLE 복귀까지 이어서 기다리므로 새 감시는 만들지 않는다.
+    /// 트리거가 일정 시간 안에 소비되지 않으면 오류를 알리고 지운다. 보내지 못하면 false.
+    /// </summary>
+    public bool PlayReaction(string triggerName)
+    {
+        if (IsDead)
+        {
+            return false;
+        }
+
+        if (!SendTrigger(triggerName))
+        {
+            return false;
+        }
+
+        StartCoroutine(CheckTriggerConsumedRoutine(triggerName,
+            $"현재 상태에서 '{triggerName}'로 가는 전환이 있는지 확인하세요."));
+        return true;
+    }
+
+    /// <summary>
+    /// 예약된 공격이 이 캐릭터에게 들어가기 직전에 호출된다. true를 돌려주면 피해를 주지 않고(가로챔),
+    /// 그 피해의 처리는 이 캐릭터가 맡는다. (예: 기사의 반격 판정)
+    /// 기본: 가로채지 않는다.
+    /// </summary>
+    protected virtual bool InterceptHit(Character attacker, int damage, AttackType attackType)
+    {
+        return false;
+    }
+
+    /// <summary>
+    /// 감시 없이 보낸 트리거가 소비되었는지 확인한다. (전환에 쓰이면 꺼진다)
+    /// Animation Start Timeout 안에 꺼지지 않으면 전환이 없는 설정 실수로 보고 오류를 알린 뒤 트리거를 지운다.
+    /// (남겨 두면 나중에 그 전환이 있는 상태에 들어가는 순간 엉뚱하게 발동한다)
+    /// </summary>
+    private IEnumerator CheckTriggerConsumedRoutine(string triggerName, string hint)
+    {
+        float timeout = turnManager != null ? turnManager.AnimationStartTimeout : 1f;
+        float elapsed = 0f;
+        while (elapsed < timeout)
+        {
+            if (animator == null || !animator.GetBool(triggerName))
+            {
+                yield break;
+            }
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
+
+        if (animator != null && animator.GetBool(triggerName))
+        {
+            Debug.LogError($"[Character] '{name}'의 '{triggerName}' 트리거가 {timeout}초 안에 소비되지 않아 지웁니다. {hint}", this);
+            animator.ResetTrigger(triggerName);
+        }
     }
 
     /// <summary>
@@ -368,6 +437,12 @@ public class Character : MonoBehaviour
             return;
         }
 
+        // 대상이 가로채면(예: 반격 판정) 피해 처리는 대상이 맡는다.
+        if (attack.target.InterceptHit(this, attack.damage, attack.attackType))
+        {
+            return;
+        }
+
         attack.target.TakeDamage(attack.damage, attack.attackType);
     }
 
@@ -426,7 +501,7 @@ public class Character : MonoBehaviour
 
         if (!turnManager.IsIdle(animator))
         {
-            Debug.LogWarning($"[Character] '{name}'가 IDLE 상태가 아니라서 '{triggerName}' 애니메이션이 끝나는 것을 감시하지 않습니다.", this);
+            Debug.Log($"[Character] '{name}'의 '{triggerName}' 애니메이션에 새로운 감시가 발생하지 않았습니다. (IDLE 상태가 아님)", this);
             return false;
         }
         return true;
