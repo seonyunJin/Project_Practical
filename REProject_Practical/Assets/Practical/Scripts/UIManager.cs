@@ -1,7 +1,9 @@
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 /// <summary>
 /// 화면 UI를 관리한다.
@@ -10,7 +12,12 @@ using UnityEngine.SceneManagement;
 /// - 플레이어 버튼: 버튼을 누를 수 없을 때는 투명도를 낮추고 클릭을 막는다. (투명도는 인스펙터에서 설정)
 /// - 전투 결과: 전투 시작 시 게임 오버 UI와 증강 선택 UI(EnhanceUI)를 끄고,
 ///   BattleManager의 Defeat를 받으면 게임 오버 UI, Win을 받으면 AugmentManager에 증강 배정을 요청하고 EnhanceUI를 켠다.
+///   배정된 증강이 0개면 EnhanceUI를 건너뛰고 대기 시간 뒤 씬을 다시 불러온다.
 /// - 증강 선택 후: EnhanceUI를 끄고, 대기 시간 뒤 씬을 다시 불러온다. (테스트용, 스테이지 선택창 대신)
+/// - 증강 아이콘: 가진 증강을 처음 선택한 순서대로 아이콘 칸(0번 = 가장 오른쪽)에 하나씩 표시한다.
+///   같은 증강은 한 칸만 쓰고, 스택이 2 이상이면 칸 자식의 TextMeshPro 텍스트에 스택 수(숫자만)를 표시한다.
+///   증강이 없는 칸은 끈다. 전투 시작 시와 증강을 선택했을 때 갱신한다.
+/// - 스테이지: BattleManager의 StageChanged를 받아 스테이지 텍스트에 "Stage 현재 스테이지 / 최종 스테이지"(예: Stage 3 / 10)를 표시한다.
 /// 씬에 하나 두고(예: Canvas 또는 빈 오브젝트), 인스펙터에서 연결한다.
 /// </summary>
 public class UIManager : MonoBehaviour
@@ -34,6 +41,15 @@ public class UIManager : MonoBehaviour
     [Tooltip("증강을 선택해 EnhanceUI를 끈 뒤 씬을 다시 불러오기까지 기다리는 시간(초). (테스트용, 스테이지 선택창 대신)")]
     [Min(0f)]
     [SerializeField] private float reloadDelayAfterAugment = 2f;
+
+    [Header("증강 아이콘")]
+    [Tooltip("가진 증강을 표시하는 아이콘 칸 (예: Canvas/EnhanceIcons의 자식 Image들). 채우는 순서대로 넣는다 (0번 = 가장 오른쪽 칸). " +
+             "칸마다 자식으로 스택 수를 표시할 TextMeshPro 텍스트를 하나 둔다")]
+    [SerializeField] private List<Image> augmentIconSlots = new List<Image>();
+
+    [Header("스테이지")]
+    [Tooltip("\"현재 스테이지 / 최종 스테이지\"를 표시할 TextMeshPro 텍스트 (예: Canvas/RoundUI). 전투 시작 시 BattleManager의 StageChanged를 받아 갱신한다")]
+    [SerializeField] private TMP_Text stageText;
 
     [Header("턴 알림")]
     [Tooltip("턴 알림 패널 (예: Canvas/TurnMessagePanel). 배경 이미지와 텍스트(자식)를 묶은 오브젝트로, 통째로 켜고 끈다")]
@@ -114,6 +130,80 @@ public class UIManager : MonoBehaviour
         }
 
         turnMessagePanel.SetActive(false);
+    }
+
+    private void Start()
+    {
+        // 씬을 다시 불러와도 지금까지 얻은 증강을 표시한다. (ProgressManager는 Awake에서 준비된다)
+        RefreshAugmentIcons();
+    }
+
+    /// <summary>
+    /// 진행 데이터의 증강을 처음 선택한 순서대로 아이콘 칸에 표시한다. (0번 칸 = 가장 오른쪽)
+    /// 스택이 2 이상이면 칸 자식 텍스트에 스택 수를 표시하고, 1이면 텍스트를 끈다. 증강이 없는 칸은 끈다.
+    /// </summary>
+    private void RefreshAugmentIcons()
+    {
+        ProgressManager progress = ProgressManager.Instance;
+        List<OwnedAugment> owned = progress != null ? progress.Data.augments : new List<OwnedAugment>();
+
+        if (progress == null)
+        {
+            Debug.LogWarning($"[{name}] 씬에 ProgressManager가 없어 증강 아이콘을 표시할 수 없습니다.", this);
+        }
+
+        if (owned.Count > augmentIconSlots.Count)
+        {
+            Debug.LogWarning($"[{name}] 가진 증강({owned.Count}개)이 아이콘 칸({augmentIconSlots.Count}개)보다 많아 " +
+                             $"{owned.Count - augmentIconSlots.Count}개는 표시하지 않습니다.", this);
+        }
+
+        for (int i = 0; i < augmentIconSlots.Count; i++)
+        {
+            Image slot = augmentIconSlots[i];
+            if (slot == null)
+            {
+                Debug.LogWarning($"[{name}] 증강 아이콘 칸 {i}번이 비어 있습니다.", this);
+                continue;
+            }
+
+            Augment augment = i < owned.Count ? progress.FindAugment(owned[i].id) : null;
+            if (augment == null)
+            {
+                slot.gameObject.SetActive(false);
+                continue;
+            }
+
+            slot.gameObject.SetActive(true);
+            slot.sprite = augment.Icon;
+            if (augment.Icon == null)
+            {
+                Debug.LogWarning($"[{name}] 증강 '{augment.Description}'(id {augment.Id})에 아이콘이 없어 빈 이미지로 표시합니다.", augment);
+            }
+
+            ShowAugmentStack(slot, owned[i].stack);
+        }
+    }
+
+    /// <summary>칸 자식 텍스트에 스택 수를 표시한다. 스택이 1 이하면 텍스트를 끈다.</summary>
+    private void ShowAugmentStack(Image slot, int stack)
+    {
+        TMP_Text stackText = slot.GetComponentInChildren<TMP_Text>(true);
+        if (stackText == null)
+        {
+            if (stack > 1)
+            {
+                Debug.LogWarning($"[{name}] 증강 아이콘 칸 '{slot.name}'에 TextMeshPro 텍스트가 없어 스택 수({stack})를 표시하지 못했습니다.", slot);
+            }
+            return;
+        }
+
+        bool show = stack > 1;
+        stackText.gameObject.SetActive(show);
+        if (show)
+        {
+            stackText.text = stack.ToString();
+        }
     }
 
     private void SetupPlayerButtons()
@@ -215,6 +305,7 @@ public class UIManager : MonoBehaviour
         {
             battleManager.Win += OnWin;
             battleManager.Defeat += OnDefeat;
+            battleManager.StageChanged += OnStageChanged;
         }
 
         if (augmentManager == null)
@@ -238,6 +329,7 @@ public class UIManager : MonoBehaviour
         {
             battleManager.Win -= OnWin;
             battleManager.Defeat -= OnDefeat;
+            battleManager.StageChanged -= OnStageChanged;
         }
 
         if (augmentManager != null)
@@ -247,12 +339,29 @@ public class UIManager : MonoBehaviour
         HideTurnMessage();
     }
 
-    /// <summary>승리: 증강을 버튼에 배정하고 EnhanceUI를 켠다.</summary>
+    /// <summary>스테이지가 정해지면: 스테이지 텍스트에 "Stage 현재 스테이지 / 최종 스테이지"를 표시한다.</summary>
+    private void OnStageChanged()
+    {
+        if (stageText == null)
+        {
+            Debug.LogWarning($"[{name}] 스테이지 텍스트(stageText)가 연결되지 않아 스테이지를 표시하지 못했습니다.", this);
+            return;
+        }
+
+        stageText.text = $"Stage {battleManager.Stage} / {battleManager.FinalStage}";
+    }
+
+    /// <summary>
+    /// 승리: 증강을 버튼에 배정하고 EnhanceUI를 켠다.
+    /// 배정된 증강이 0개면(고를 증강이 없음) EnhanceUI를 켜지 않고, 대기 시간 뒤 씬을 다시 불러온다.
+    /// </summary>
     private void OnWin()
     {
-        if (augmentManager != null)
+        if (augmentManager != null && augmentManager.PrepareChoices() == 0)
         {
-            augmentManager.PrepareChoices();
+            Debug.Log($"[{name}] 고를 수 있는 증강이 없어 증강 선택 화면을 건너뜁니다.", this);
+            StartCoroutine(ReloadSceneAfterDelay());
+            return;
         }
 
         if (enhanceUI != null)
@@ -262,13 +371,14 @@ public class UIManager : MonoBehaviour
         }
     }
 
-    /// <summary>증강 선택: EnhanceUI를 끄고, 대기 시간 뒤 씬을 다시 불러온다.</summary>
+    /// <summary>증강 선택: EnhanceUI를 끄고, 증강 아이콘을 갱신한 뒤, 대기 시간 뒤 씬을 다시 불러온다.</summary>
     private void OnAugmentSelected(Augment augment)
     {
         if (enhanceUI != null)
         {
             enhanceUI.SetActive(false);
         }
+        RefreshAugmentIcons();
         StartCoroutine(ReloadSceneAfterDelay());
     }
 

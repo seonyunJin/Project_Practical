@@ -10,9 +10,10 @@ using UnityEngine;
 ///  - 방어 중이 아니면: 보호막을 얻고 Blocking = true, Block 트리거로 방어 자세(BlockIdle)에 들어간다.
 ///  - 이미 방어 중이면: 보호막을 얻고, Animator에 BlockAgain 트리거가 있으면 추가 동작을 재생한다.
 ///    추가 동작이 BlockIdle로 돌아올 때까지 턴이 넘어가지 않는다. 트리거가 없으면 바로 턴이 넘어간다.
-///  - 보호막은 보호막 어펙트(ShieldAffect)로 건다. 얻을 때마다 수치가 더해지고, 피해를 먼저 막으며,
-///    0 이하가 되거나 적 턴이 끝나면 사라진다. (처리는 Character와 ShieldAffect가 한다)
-///  - 공격 스킬을 쓰면 Blocking = false로 방어 자세가 풀린다.
+///  - 보호막은 보호막 어펙트(ShieldAffect)로 건다. 얻을 때마다 기존 보호막과 따로 걸리고(총 보호막은 합),
+///    피해를 먼저 막으며(먼저 얻은 보호막부터), 0 이하가 되거나 지속 턴이 끝나면 사라진다. (처리는 Character와 ShieldAffect가 한다)
+///  - 지속 턴 = 1 + 보호막 지속 증강(KnightShieldDurationAugment) 스택. 증강이 없으면 1턴(적 턴이 끝나면 사라짐).
+///  - 공격 스킬을 쓰면 Blocking = false로 방어 자세가 풀린다. 이미 얻은 보호막은 그대로 남는다.
 ///
 /// 반격 (메커니즘 증강 KnightCounterAugment를 가졌을 때)
 ///  - 방어 중에 적 공격의 타격 프레임이 오면 피해를 바로 받지 않고(InterceptHit) 반격 판정 UI(CounterUI)를 띄운다.
@@ -49,7 +50,8 @@ public class Knight : Player
     [SerializeField] private Skill blockSkill = Skill.NonAttack("Block");
 
     [Header("방어")]
-    [Tooltip("방어할 때마다 얻는 보호막 수치. 얻을 때마다 더해지고, 피해를 먼저 막으며, 0 이하가 되거나 적 턴이 끝나면 사라진다")]
+    [Tooltip("방어할 때마다 얻는 보호막 수치. 보호막은 얻을 때마다 따로 걸리고, 피해를 먼저 막으며, " +
+             "0 이하가 되거나 지속 턴(1 + 보호막 지속 증강 스택)이 끝나면 사라진다")]
     [Min(0)]
     [SerializeField] private int shieldAmount = 10;
 
@@ -120,11 +122,17 @@ public class Knight : Player
         PlaySkill(BlockAgainTriggerName);
     }
 
-    /// <summary>보호막 어펙트를 건다. 이미 보호막이 있으면 수치가 더해진다.</summary>
+    /// <summary>
+    /// 보호막 어펙트를 건다. 이미 보호막이 있어도 합치지 않고 따로 건다.
+    /// 지속 턴 = 1 + 보호막 지속 증강 스택 (증강이 없으면 1)
+    /// </summary>
     private void ApplyShield()
     {
-        AddAffect(new ShieldAffect(shieldAmount));
-        Debug.Log($"[Knight] '{name}'가 보호막 {shieldAmount}을 얻었습니다. (총 {Shield})", this);
+        KnightShieldDurationAugment duration = FindAugment<KnightShieldDurationAugment>();
+        int turns = 1 + GetAugmentStack(duration);
+
+        AddAffect(new ShieldAffect(shieldAmount, turns));
+        Debug.Log($"[Knight] '{name}'가 보호막 {shieldAmount}을 얻었습니다. (지속 {turns}턴, 총 {Shield})", this);
     }
 
     /// <summary>
@@ -138,7 +146,7 @@ public class Knight : Player
             return false;
         }
 
-        KnightCounterAugment counter = FindCounterAugment();
+        KnightCounterAugment counter = FindAugment<KnightCounterAugment>();
         if (counter == null)
         {
             return false;
@@ -191,14 +199,14 @@ public class Knight : Player
         attacker.PlayReaction(counter.CounteredTriggerName);
     }
 
-    /// <summary>가진 메커니즘 증강 중 반격 증강을 찾는다. 없으면 null.</summary>
-    private KnightCounterAugment FindCounterAugment()
+    /// <summary>가진 메커니즘 증강 중 T 타입 증강을 찾는다. 없으면 null. (예: 반격 증강, 보호막 지속 증강)</summary>
+    private T FindAugment<T>() where T : MechanismAugment
     {
         foreach (MechanismAugment augment in MechanismAugments)
         {
-            if (augment is KnightCounterAugment counter)
+            if (augment is T found)
             {
-                return counter;
+                return found;
             }
         }
         return null;

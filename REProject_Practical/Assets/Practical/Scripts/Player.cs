@@ -27,22 +27,46 @@ public class Player : Character
     private Monster enemy;
 
     /// <summary>
-    /// 가진 메커니즘 증강 목록. (능력치 증강은 효과가 이미 진행 데이터 수치에 들어 있으므로 넣지 않는다)
-    /// 스킬을 쓸 때 이 목록의 증강을 호출하는 부분은 메커니즘 증강 설계 때 만든다.
+    /// 가진 메커니즘 증강과 그 스택 (증강 → 스택). (능력치 증강은 효과가 이미 진행 데이터 수치에 들어 있으므로 넣지 않는다)
+    /// 효과 처리는 캐릭터 클래스가 자기 증강을 찾아 한다. (예: Knight의 반격, 보호막 지속)
     /// </summary>
-    private readonly List<MechanismAugment> mechanismAugments = new List<MechanismAugment>();
+    private readonly Dictionary<MechanismAugment, int> mechanismAugments = new Dictionary<MechanismAugment, int>();
 
     public int AttackPower => attackPower;
-    public IReadOnlyList<MechanismAugment> MechanismAugments => mechanismAugments;
 
-    /// <summary>전투 시작 시 BattleManager가 호출한다. 진행 데이터의 능력치와 메커니즘 증강을 넣는다.</summary>
-    public void ApplyProgress(int attackPower, int maxHp, int currentHp, IEnumerable<MechanismAugment> augments)
+    /// <summary>가진 메커니즘 증강 (스택 제외)</summary>
+    public IEnumerable<MechanismAugment> MechanismAugments => mechanismAugments.Keys;
+
+    /// <summary>이 메커니즘 증강의 스택. 가지고 있지 않으면 0.</summary>
+    public int GetAugmentStack(MechanismAugment augment)
+    {
+        if (augment == null)
+        {
+            return 0;
+        }
+        return mechanismAugments.TryGetValue(augment, out int stack) ? stack : 0;
+    }
+
+    /// <summary>전투 시작 시 BattleManager가 호출한다. 진행 데이터의 능력치와 메커니즘 증강(증강 → 스택)을 넣는다.</summary>
+    public void ApplyProgress(int attackPower, int maxHp, int currentHp, IReadOnlyDictionary<MechanismAugment, int> augments)
     {
         this.attackPower = attackPower;
-        SetHp(maxHp, currentHp);
+        ApplyHp(maxHp, currentHp);
 
         mechanismAugments.Clear();
-        mechanismAugments.AddRange(augments);
+        foreach (KeyValuePair<MechanismAugment, int> pair in augments)
+        {
+            mechanismAugments[pair.Key] = pair.Value;
+        }
+    }
+
+    /// <summary>
+    /// 진행 데이터의 최대 체력과 현재 체력을 넣는다. (더하지 않고 덮어쓴다)
+    /// 전투 시작 시(ApplyProgress)와 증강 선택 직후(BattleManager)에 호출된다.
+    /// </summary>
+    public void ApplyHp(int maxHp, int currentHp)
+    {
+        ChangeHp(maxHp, currentHp);
     }
 
     protected override void Start()

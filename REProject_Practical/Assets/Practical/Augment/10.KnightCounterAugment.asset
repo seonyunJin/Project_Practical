@@ -10,10 +10,11 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 522d703950ffd744fa1b5fca473ae9ef, type: 3}
-  m_Name: KnightCounterAugment
+  m_Name: 10.KnightCounterAugment
   m_EditorClassIdentifier: Assembly-CSharp::KnightCounterAugment
   id: 10
-  displayName: KnightCounterAugment
+  displayName: Counter Technique
+  icon: {fileID: 21300000, guid: 879909ec7a560df478a1bace8aaf19a1, type: 3}
   maxStack: 1
   weight: 25
   counterSkill:

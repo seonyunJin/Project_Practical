@@ -23,6 +23,11 @@ using UnityEngine;
 /// 10. 이미 다른 동작 중(IDLE 아님)인 캐릭터에게는 PlayReaction으로 감시 없이 트리거만 보낸다. (예: 반격당함)
 ///     그 동작을 시작한 감시가 IDLE 복귀까지 이어서 기다린다. 감시 없이 보낸 트리거는 일정 시간 안에
 ///     소비(전환에 쓰임)되지 않으면 오류를 알리고 지운다.
+/// 11. 체력(최대 체력, 현재 체력)은 반드시 ChangeHp로만 바꾼다. 숫자가 실제로 바뀌면 HpChanged 이벤트로 알린다.
+///     (체력 UI가 이 이벤트를 구독해 갱신한다. 나중에 회복 등을 추가할 때도 ChangeHp를 거친다)
+/// 12. 총 보호막(Shield) 숫자가 실제로 바뀌면 ShieldChanged 이벤트로 알린다.
+///     보호막은 어펙트 목록이 바뀌는 곳(AddAffect, AbsorbDamage, OnTurnEnded)에서만 바뀌므로, 이 함수들이
+///     처리 전 보호막을 기억해 두었다가 NotifyShieldChanged로 비교한다. (보호막 UI가 이 이벤트를 구독해 갱신한다)
 ///
 /// Animation Event (공격 클립의 타격 프레임, 공격 → basic 전환의 Exit Time보다 앞에 추가)
 ///  - Function: HitTiming (이 컴포넌트가 Animator와 같은 오브젝트에 있어야 호출된다)
@@ -45,6 +50,12 @@ public class Character : MonoBehaviour
 
     /// <summary>사망 애니메이션이 끝나면 호출된다. (죽은 캐릭터 자신을 보낸다)</summary>
     public event Action<Character> DeathFinished;
+
+    /// <summary>최대 체력이나 현재 체력의 숫자가 실제로 바뀌면 호출된다. (체력이 바뀐 캐릭터 자신을 보낸다)</summary>
+    public event Action<Character> HpChanged;
+
+    /// <summary>총 보호막(Shield) 숫자가 실제로 바뀌면 호출된다. (보호막이 바뀐 캐릭터 자신을 보낸다)</summary>
+    public event Action<Character> ShieldChanged;
 
     [Tooltip("최대 체력")]
     [Min(1)]
@@ -119,17 +130,26 @@ public class Character : MonoBehaviour
 
     protected virtual void Awake()
     {
-        CurrentHp = maxHp;
+        ChangeHp(maxHp, maxHp);
     }
 
     /// <summary>
-    /// 최대 체력과 현재 체력을 바꾼다. (플레이어가 전투 시작 시 진행 데이터 값을 받을 때 쓴다)
-    /// 현재 체력은 최대 체력을 넘지 않게 맞춘다.
+    /// 최대 체력과 현재 체력을 바꾼다. 체력을 바꾸는 유일한 경로다. (피격, 진행 데이터 적용, 나중에 추가할 회복 등)
+    /// 최대 체력은 1 이상, 현재 체력은 최대 체력 이하로 맞춘다.
+    /// 바꾸기 전과 후의 숫자가 다르면 HpChanged로 알린다.
     /// </summary>
-    protected void SetHp(int newMaxHp, int newCurrentHp)
+    protected void ChangeHp(int newMaxHp, int newCurrentHp)
     {
+        int oldMaxHp = maxHp;
+        int oldCurrentHp = CurrentHp;
+
         maxHp = Mathf.Max(1, newMaxHp);
         CurrentHp = Mathf.Min(newCurrentHp, maxHp);
+
+        if (maxHp != oldMaxHp || CurrentHp != oldCurrentHp)
+        {
+            HpChanged?.Invoke(this);
+        }
     }
 
     protected virtual void Start()
@@ -200,7 +220,7 @@ public class Character : MonoBehaviour
         }
 
         damage = AbsorbDamage(damage);
-        CurrentHp -= damage;
+        ChangeHp(maxHp, CurrentHp - damage);
         Debug.Log($"[Character] '{name}'가 {attackType} 공격으로 {damage} 피해를 받았습니다. (체력 {CurrentHp}/{maxHp})", this);
 
         if (CurrentHp <= 0)
@@ -218,11 +238,13 @@ public class Character : MonoBehaviour
     /// </summary>
     protected virtual int AbsorbDamage(int damage)
     {
+        int shieldBefore = Shield;
         foreach (SkillAffect affect in affects)
         {
             damage = affect.AbsorbDamage(this, damage);
         }
         RemoveExpiredAffects();
+        NotifyShieldChanged(shieldBefore);
         return damage;
     }
 
@@ -236,27 +258,41 @@ public class Character : MonoBehaviour
             return;
         }
 
+        int shieldBefore = Shield;
         foreach (SkillAffect current in affects)
         {
             if (current.TryMerge(affect))
             {
                 Debug.Log($"[Affect] '{name}'의 '{current.AffectName}'에 새 효과가 합쳐졌습니다.", this);
+                NotifyShieldChanged(shieldBefore);
                 return;
             }
         }
 
         affects.Add(affect);
         Debug.Log($"[Affect] '{name}'에 '{affect.AffectName}'이 걸렸습니다.", this);
+        NotifyShieldChanged(shieldBefore);
     }
 
     /// <summary>턴이 끝나면 각 어펙트에 알리고, 사라질 조건이 된 어펙트를 지운다.</summary>
     private void OnTurnEnded(TurnManager.TurnState endedTurn)
     {
+        int shieldBefore = Shield;
         foreach (SkillAffect affect in affects)
         {
             affect.OnTurnEnd(this, endedTurn);
         }
         RemoveExpiredAffects();
+        NotifyShieldChanged(shieldBefore);
+    }
+
+    /// <summary>처리 전 보호막(before)과 지금 보호막이 다르면 ShieldChanged로 알린다.</summary>
+    private void NotifyShieldChanged(int before)
+    {
+        if (Shield != before)
+        {
+            ShieldChanged?.Invoke(this);
+        }
     }
 
     /// <summary>사라질 조건(IsExpired)이 된 어펙트를 목록에서 지운다.</summary>

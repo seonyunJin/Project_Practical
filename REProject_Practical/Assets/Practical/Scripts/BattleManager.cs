@@ -12,9 +12,13 @@ using UnityEngine;
 ///    - 진행 데이터의 스테이지에 1을 더해 이번 스테이지(Stage)로 저장한다.
 ///    - 진행 데이터의 스테이지가 0이면(클리어한 전투 없음) 플레이어 캐릭터의 기본 능력치를 진행 데이터에 먼저 넣는다.
 ///    - 플레이어에 공격력, 최대 체력, 현재 체력을 넣는다.
-///    - 증강 id를 전체 증강 목록에서 찾아, 메커니즘 증강만 플레이어의 증강 목록에 넣는다.
+///    - 증강 id를 전체 증강 목록에서 찾아, 메커니즘 증강만 스택과 함께 플레이어에 넣는다.
 ///    (Character.Awake가 체력을 인스펙터 최대 체력으로 채운 뒤, 여기서 진행 데이터 체력으로 덮어쓴다)
 /// 4. 승리하면 Win을 알리기 전에 이번 스테이지와 플레이어의 현재 체력을 진행 데이터에 저장한다.
+/// 5. 증강을 선택하면(AugmentManager.AugmentSelected) 진행 데이터의 최대 체력과 현재 체력을 플레이어에 바로 넣는다.
+///    (다음 스테이지로 넘어가기 전 대기 시간 동안 체력 UI에 증강 효과를 보여 주기 위함. 다음 스테이지에는 진행 데이터 값이 쓰인다)
+/// 6. 최종 스테이지(finalStage)를 가진다. 전투 시작(Start) 시 이번 스테이지를 정한 직후 StageChanged로 알린다.
+///    (UI의 Start가 먼저 실행돼도 정해진 스테이지를 받을 수 있도록 이벤트로 보낸다. 지금은 표시용이며 최종 스테이지를 넘어도 진행을 막지 않는다)
 /// 화면 표시(게임 오버, 증강 선택)는 이 이벤트를 받은 UIManager가 한다.
 /// </summary>
 public class BattleManager : MonoBehaviour
@@ -35,6 +39,13 @@ public class BattleManager : MonoBehaviour
     [Tooltip("씬의 TurnManager (전투가 끝나면 오브젝트를 꺼서 턴 진행을 멈춘다)")]
     [SerializeField] private TurnManager turnManager;
 
+    [Tooltip("씬의 AugmentManager (증강을 선택하면 진행 데이터의 체력을 플레이어에 바로 넣는다)")]
+    [SerializeField] private AugmentManager augmentManager;
+
+    [Tooltip("최종 스테이지. 스테이지 UI에 \"현재 스테이지 / 최종 스테이지\"로 표시된다")]
+    [Min(1)]
+    [SerializeField] private int finalStage = 10;
+
     private BattleResult result = BattleResult.None;
 
     /// <summary>Win 또는 Defeat를 이미 알렸는지 (한 번만 알린다)</summary>
@@ -45,6 +56,12 @@ public class BattleManager : MonoBehaviour
 
     /// <summary>이번 전투의 스테이지 (1부터)</summary>
     public int Stage { get; private set; } = 1;
+
+    /// <summary>최종 스테이지</summary>
+    public int FinalStage => finalStage;
+
+    /// <summary>전투 시작 시 이번 스테이지(Stage)가 정해지면 호출된다.</summary>
+    public event Action StageChanged;
 
     /// <summary>전투가 끝났는지 (누군가 사망했는지)</summary>
     public bool IsBattleOver => result != BattleResult.None;
@@ -71,13 +88,39 @@ public class BattleManager : MonoBehaviour
         {
             Debug.LogWarning("[Battle] TurnManager가 지정되지 않아 전투가 끝나도 턴 진행을 멈출 수 없습니다.", this);
         }
+
+        if (augmentManager == null)
+        {
+            Debug.LogWarning("[Battle] AugmentManager가 지정되지 않아 증강을 선택해도 플레이어 체력이 바로 바뀌지 않습니다. (다음 스테이지에는 반영됨)", this);
+        }
     }
 
     private void Start()
     {
         Subscribe(player);
         Subscribe(enemy);
+        if (augmentManager != null)
+        {
+            augmentManager.AugmentSelected += OnAugmentSelected;
+        }
         LoadProgress();
+        StageChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 증강 선택 직후: 진행 데이터의 최대 체력과 현재 체력을 플레이어에 넣는다. (덮어쓰기)
+    /// AugmentManager가 진행 데이터에 저장한 뒤 이 이벤트를 보내므로, 증강 효과가 반영된 값을 읽는다.
+    /// </summary>
+    private void OnAugmentSelected(Augment augment)
+    {
+        if (player == null || ProgressManager.Instance == null)
+        {
+            return;
+        }
+
+        ProgressData data = ProgressManager.Instance.Data;
+        player.ApplyHp(data.maxHp, data.currentHp);
+        Debug.Log($"[Battle] 증강 선택 후 플레이어 체력 갱신: {player.CurrentHp}/{player.MaxHp}", this);
     }
 
     /// <summary>진행 데이터를 읽어 이번 스테이지를 정하고, 플레이어에 능력치와 메커니즘 증강을 넣는다.</summary>
@@ -104,13 +147,13 @@ public class BattleManager : MonoBehaviour
             progress.SetBaseStats(player);
         }
 
-        List<MechanismAugment> mechanismAugments = new List<MechanismAugment>();
+        Dictionary<MechanismAugment, int> mechanismAugments = new Dictionary<MechanismAugment, int>();
         foreach (OwnedAugment owned in data.augments)
         {
-            // 능력치 증강은 효과가 이미 진행 데이터 수치에 들어 있으므로 목록에 넣지 않는다.
+            // 능력치 증강은 효과가 이미 진행 데이터 수치에 들어 있으므로 넣지 않는다.
             if (progress.FindAugment(owned.id) is MechanismAugment mechanism)
             {
-                mechanismAugments.Add(mechanism);
+                mechanismAugments[mechanism] = owned.stack;
             }
         }
 
@@ -135,6 +178,10 @@ public class BattleManager : MonoBehaviour
     {
         Unsubscribe(player);
         Unsubscribe(enemy);
+        if (augmentManager != null)
+        {
+            augmentManager.AugmentSelected -= OnAugmentSelected;
+        }
     }
 
     private void Subscribe(Character character)

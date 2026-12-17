@@ -1,7 +1,7 @@
 /// <summary>
 /// 캐릭터에 걸리는 버프·디버프(어펙트)의 부모 클래스.
 /// Character가 어펙트 목록을 가지고, 피해를 받을 때와 턴이 끝날 때 각 어펙트에 알린다.
-/// 하위 클래스는 필요한 시점의 함수만 재정의한다. (예: 보호막은 AbsorbDamage, TryMerge, IsExpired)
+/// 하위 클래스는 필요한 시점의 함수만 재정의한다. (예: 보호막은 AbsorbDamage, IsExpired)
 /// </summary>
 public abstract class SkillAffect
 {

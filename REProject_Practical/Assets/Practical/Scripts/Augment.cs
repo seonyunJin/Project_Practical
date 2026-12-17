@@ -17,6 +17,9 @@ public abstract class Augment : ScriptableObject
     [Tooltip("증강 이름. 증강 선택 버튼에 표시된다. 비어 있으면 증강 종류별 설명(예: 공격력 +1)이나 에셋 파일 이름을 쓴다")]
     [SerializeField] private string displayName;
 
+    [Tooltip("증강 아이콘. 선택한 증강을 보여 주는 화면 우측 하단 아이콘 칸에 표시된다. (비어 있으면 빈 흰 이미지로 표시)")]
+    [SerializeField] private Sprite icon;
+
     [Tooltip("같은 증강을 최대 몇 번 선택할 수 있는지. 1이면 중첩 불가. (나중에 데이터 테이블로 재정의한다)")]
     [Min(1)]
     [SerializeField] protected int maxStack = 1;
@@ -27,6 +30,7 @@ public abstract class Augment : ScriptableObject
 
     public int Id => id;
     public string DisplayName => displayName;
+    public Sprite Icon => icon;
     public int MaxStack => maxStack;
     public float Weight => weight;
 
